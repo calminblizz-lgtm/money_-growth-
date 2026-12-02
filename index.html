@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Money Growth Calculator</title>
+<style>
+  :root {
+    --bg: #edf1f5; --card: #ffffff; --ink: #14213d; --muted: #5b6577;
+    --line: #d5dce6; --accent: #0f766e; --accent-ink: #ffffff; --loss: #b3261e;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e1522; --card: #172033; --ink: #e8edf5; --muted: #9aa6ba;
+            --line: #2a3650; --accent: #2dd4bf; --accent-ink: #062b27; --loss: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.5rem; margin: 8px 0 16px; }
+  .tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 16px; }
+  .tabs button { padding: 12px 8px; border: 1px solid var(--line); background: var(--card);
+                 color: var(--ink); border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  label { display: block; font-size: .875rem; color: var(--muted); margin: 12px 0 4px; }
+  label:first-child { margin-top: 0; }
+  input, select { width: 100%; padding: 12px; font: inherit; color: var(--ink); background: var(--bg);
+                  border: 1px solid var(--line); border-radius: 8px; }
+  input:focus, select:focus, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .calc { width: 100%; margin-top: 16px; padding: 14px; border: 0; border-radius: 10px;
+          background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 700; cursor: pointer; }
+  .hidden { display: none; }
+  .error { color: var(--loss); margin: 12px 0 0; font-size: .9rem; }
+  .big { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; margin: 0; }
+  .sub { color: var(--muted); margin: 2px 0 0; }
+  .sub b { font-variant-numeric: tabular-nums; }
+  .gain { color: var(--accent); } .lossc { color: var(--loss); }
+  svg { width: 100%; height: auto; display: block; margin-top: 12px; }
+  .scroll { overflow-x: auto; margin-top: 12px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .9rem; }
+  th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; }
+  .formula { color: var(--muted); font-size: .85rem; margin: 0 0 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Money Growth Calculator</h1>
+
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-mode="simple" aria-selected="true">Simple interest</button>
+    <button role="tab" data-mode="compound" aria-selected="false">Compound interest</button>
+    <button role="tab" data-mode="appreciation" aria-selected="false">Appreciation</button>
+    <button role="tab" data-mode="depreciation" aria-selected="false">Depreciation</button>
+  </div>
+
+  <section class="card">
+    <p class="formula" id="formula"></p>
+    <label for="amount" id="amountLabel">Amount</label>
+    <input id="amount" type="number" inputmode="decimal" min="0" step="any" value="10000">
+
+    <div class="row">
+      <div>
+        <label for="rate">Rate (% per year)</label>
+        <input id="rate" type="number" inputmode="decimal" min="0" step="any" value="8">
+      </div>
+      <div>
+        <label for="years">Years</label>
+        <input id="years" type="number" inputmode="decimal" min="0" step="any" value="5">
+      </div>
+    </div>
+
+    <div id="freqBox" class="hidden">
+      <label for="freq">Compounded</label>
+      <select id="freq">
+        <option value="1">Yearly</option>
+        <option value="2">Half-yearly</option>
+        <option value="4">Quarterly</option>
+        <option value="12" selected>Monthly</option>
+        <option value="365">Daily</option>
+      </select>
+    </div>
+
+    <div id="methodBox" class="hidden">
+      <label for="method">Method</label>
+      <select id="method">
+        <option value="reducing">Reducing balance (% of current value)</option>
+        <option value="straight">Straight line (% of original cost)</option>
+      </select>
+    </div>
+
+    <button class="calc" id="go">Calculate</button>
+    <p class="error" id="error" role="alert"></p>
+  </section>
+
+  <section class="card hidden" id="result">
+    <p class="sub" id="resLabel"></p>
+    <p class="big" id="resValue"></p>
+    <p class="sub" id="resChange"></p>
+    <svg id="chart" viewBox="0 0 320 160" role="img" aria-label="Value over time"></svg>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Year</th><th>Value</th><th>Change</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var mode = "simple";
+  var $ = function (id) { return document.getElementById(id); };
+
+  var INFO = {
+    simple:       { amount: "Amount invested (principal)", formula: "Interest = P × r × t.  Total = P + interest.", label: "Total after interest" },
+    compound:     { amount: "Amount invested (principal)", formula: "Total = P × (1 + r/n)^(n×t), where n = times compounded per year.", label: "Total after interest" },
+    appreciation: { amount: "Starting value of the asset", formula: "Future value = V × (1 + r)^t.", label: "Value after appreciation" },
+    depreciation: { amount: "Starting value of the asset", formula: "Reducing balance: V × (1 − r)^t.  Straight line: V − (V × r × t).", label: "Value after depreciation" }
+  };
+
+  function valueAt(t, p, r, n, method) {
+    if (mode === "simple") return p * (1 + r * t);
+    if (mode === "compound") return p * Math.pow(1 + r / n, n * t);
+    if (mode === "appreciation") return p * Math.pow(1 + r, t);
+    if (method === "straight") return Math.max(0, p - p * r * t);
+    return p * Math.pow(1 - r, t);
+  }
+
+  function money(x) {
+    return x.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function setMode(m) {
+    mode = m;
+    var tabs = document.querySelectorAll("#tabs button");
+    for (var i = 0; i < tabs.length; i++) {
+      tabs[i].setAttribute("aria-selected", tabs[i].dataset.mode === m ? "true" : "false");
+    }
+    $("amountLabel").textContent = INFO[m].amount;
+    $("formula").textContent = INFO[m].formula;
+    $("freqBox").classList.toggle("hidden", m !== "compound");
+    $("methodBox").classList.toggle("hidden", m !== "depreciation");
+    $("result").classList.add("hidden");
+    $("error").textContent = "";
+  }
+
+  function calculate() {
+    var p = parseFloat($("amount").value);
+    var rPct = parseFloat($("rate").value);
+    var years = parseFloat($("years").value);
+    var n = parseInt($("freq").value, 10);
+    var method = $("method").value;
+
+    if (isNaN(p) || isNaN(rPct) || isNaN(years) || p < 0 || rPct < 0 || years < 0) {
+      $("error").textContent = "Enter numbers of 0 or more in every box.";
+      $("result").classList.add("hidden");
+      return;
+    }
+    if (mode === "depreciation" && method === "reducing" && rPct > 100) {
+      $("error").textContent = "Depreciation rate cannot be above 100%.";
+      return;
+    }
+    $("error").textContent = "";
+
+    var r = rPct / 100;
+    var points = [];
+    for (var y = 0; y <= Math.floor(years); y++) points.push([y, valueAt(y, p, r, n, method)]);
+    if (years % 1 !== 0) points.push([years, valueAt(years, p, r, n, method)]);
+
+    var end = points[points.length - 1][1];
+    var diff = end - p;
+    var pct = p > 0 ? (diff / p) * 100 : 0;
+    var up = diff >= 0;
+
+    $("resLabel").textContent = INFO[mode].label;
+    $("resValue").textContent = money(end);
+    $("resChange").innerHTML = (up ? "Gain: " : "Loss: ") + '<b class="' + (up ? "gain" : "lossc") + '">' +
+      (up ? "+" : "−") + money(Math.abs(diff)) + " (" + Math.abs(pct).toFixed(2) + "%)</b>";
+
+    var html = "";
+    for (var i = 0; i < points.length; i++) {
+      var d = points[i][1] - p;
+      html += "<tr><td>" + (+points[i][0].toFixed(2)) + "</td><td>" + money(points[i][1]) + "</td><td class='" +
+        (d >= 0 ? "gain" : "lossc") + "'>" + (d >= 0 ? "+" : "−") + money(Math.abs(d)) + "</td></tr>";
+    }
+    $("rows").innerHTML = html;
+    drawChart(points, up);
+    $("result").classList.remove("hidden");
+  }
+
+  function drawChart(points, up) {
+    var W = 320, H = 160, pad = 12;
+    var xs = points.map(function (q) { return q[0]; });
+    var ys = points.map(function (q) { return q[1]; });
+    var xMax = Math.max.apply(null, xs) || 1;
+    var yMin = Math.min.apply(null, ys), yMax = Math.max.apply(null, ys);
+    if (yMax === yMin) { yMax += 1; yMin -= 1; }
+    var path = points.map(function (q, i) {
+      var x = pad + (q[0] / xMax) * (W - 2 * pad);
+      var y = H - pad - ((q[1] - yMin) / (yMax - yMin)) * (H - 2 * pad);
+      return (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+    }).join(" ");
+    var color = up ? "var(--accent)" : "var(--loss)";
+    $("chart").innerHTML =
+      '<line x1="' + pad + '" y1="' + (H - pad) + '" x2="' + (W - pad) + '" y2="' + (H - pad) + '" stroke="var(--line)"/>' +
+      '<path d="' + path + '" fill="none" stroke="' + color + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
+  }
+
+  $("tabs").addEventListener("click", function (e) {
+    if (e.target.dataset && e.target.dataset.mode) setMode(e.target.dataset.mode);
+  });
+  $("go").addEventListener("click", calculate);
+  document.addEventListener("keydown", function (e) { if (e.key === "Enter") calculate(); });
+  setMode("simple");
+})();
+</script>
+</body>
+</html>
